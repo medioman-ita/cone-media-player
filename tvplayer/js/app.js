@@ -1,6 +1,10 @@
 /* Cone Media Player - lettore multimediale stile VLC per LG webOS */
 (function () {
   'use strict';
+  // Compatibilità con i browser delle TV LG più vecchie (webOS 3–6)
+  var EP = Element.prototype;
+  if (!EP.matches) EP.matches = EP.webkitMatchesSelector || EP.msMatchesSelector;
+  if (!EP.closest) EP.closest = function (sel) { var el = this; while (el && el.nodeType === 1) { if (el.matches(sel)) return el; el = el.parentNode; } return null; };
   var $ = function (id) { return document.getElementById(id); };
   var v = $('video');
 
@@ -102,10 +106,15 @@
 
   /* ---------- Esploratore file locali (servizio Luna) ---------- */
   var SVC = 'luna://com.conemedia.player.service/';
-  function luna(method, params, cb) {
+  function luna(method, params, cb, timeoutMs) {
     if (!window.PalmServiceBridge) return cb({ returnValue: false, errorText: 'Disponibile solo sulla TV' });
-    var b = new PalmServiceBridge();
-    b.onservicecallback = function (r) { try { cb(JSON.parse(r)); } catch (e) { cb({ returnValue: false, errorText: 'Risposta non valida' }); } };
+    var b = new PalmServiceBridge(), done = false;
+    var t = setTimeout(function () { if (!done) { done = true; cb({ returnValue: false, errorText: 'Il servizio interno non risponde (' + method + ')' }); } }, timeoutMs || 10000);
+    b.onservicecallback = function (r) {
+      if (done) return; done = true; clearTimeout(t);
+      try { cb(JSON.parse(r)); } catch (e) { cb({ returnValue: false, errorText: 'Risposta non valida' }); }
+    };
+    luna.keep = luna.keep || []; luna.keep.push(b); // evita che il bridge venga eliminato prima della risposta
     b.call(SVC + method, JSON.stringify(params || {}));
   }
   function sz(n) { return n > 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : (n / 1048576).toFixed(0) + ' MB'; }
@@ -113,7 +122,8 @@
   var VIDEO_AUDIO = /\.(mkv|mp4|m4v|mov|avi|webm|ts|m2ts|mts|mpg|mpeg|wmv|flv|3gp|mp3|aac|flac|wav|ogg|m4a|opus|wma)$/i;
   function browse(dir, parent) {
     if (!dir) return luna('roots', {}, function (r) {
-      if (!r.returnValue || !r.roots.length) return dialog('Apri file', { html: '<p>' + (r.errorText || 'Nessuna chiavetta USB o disco trovato. Collegalo alla TV e riprova.') + '</p>', items: [{ label: 'Riprova', fn: A.openFile }, { label: 'Chiudi', fn: function () {} }] });
+      if (!r.returnValue || !r.roots.length) return dialog('Apri file', { html: '<p>' + (r.errorText || 'Nessuna chiavetta USB o disco trovato. Collegalo alla TV e riprova.') + '</p>' +
+        (r.debug && r.debug.length ? '<p style="font-size:20px;color:#888">Dettagli: ' + r.debug.join(' · ') + '</p>' : ''), items: [{ label: 'Riprova', fn: A.openFile }, { label: 'Chiudi', fn: function () {} }] });
       if (r.roots.length === 1) return browse(r.roots[0].path, null);
       dialog('Apri file › Dispositivi', { items: r.roots.map(function (x) { return { label: '💾 ' + x.name, fn: function () { browse(x.path, null); } }; }) });
     });
@@ -135,6 +145,35 @@
       dialog('📂 ' + dir, { items: items });
     });
   }
+  /* ---------- Server DLNA / UPnP ---------- */
+  function dlnaServers() {
+    dialog('Server multimediali', { html: '<p>Ricerca dei server nella rete…</p>' });
+    luna('dlnaDiscover', {}, function (r) {
+      if (!r.returnValue) return dialog('Server multimediali', { html: '<p>Errore: ' + r.errorText + '</p>', items: [{ label: 'Riprova', fn: dlnaServers }, { label: 'Chiudi', fn: function () {} }] });
+      if (!r.servers.length) return dialog('Server multimediali', { html: '<p>Nessun server DLNA trovato. Controlla che il server (Plex, Jellyfin, Emby, Kodi, NAS, Windows Media Player…) sia acceso, abbia la condivisione DLNA attiva e sia sulla stessa rete della TV.</p>',
+        items: [{ label: 'Riprova', fn: dlnaServers }, { label: 'Chiudi', fn: function () {} }] });
+      dialog('Server multimediali', { items: r.servers.map(function (sv) { return { label: '🖧 ' + sv.name, fn: function () { dlnaBrowse(sv, '0', [], sv.name); } }; }) });
+    }, 20000);
+  }
+  function dlnaBrowse(sv, id, trail, title) {
+    dialog('🖧 ' + title, { html: '<p>Caricamento…</p>' });
+    luna('dlnaBrowse', { control: sv.control, id: id }, function (r) {
+      var back = trail.length ? trail[trail.length - 1] : null;
+      var items = [{ label: '⬆ ' + (back ? '..' : 'Elenco server'), fn: function () { back ? dlnaBrowse(sv, back.id, trail.slice(0, -1), back.title) : dlnaServers(); } }];
+      if (!r.returnValue) return dialog('🖧 ' + title, { html: '<p>Errore: ' + r.errorText + '</p>', items: items });
+      var media = r.items.filter(function (x) { return !x.dir && x.kind !== 'image'; });
+      if (media.length > 1) items.push({ label: '▶ Riproduci tutta la cartella (' + media.length + ')', fn: function () {
+        addItems(media.map(function (x) { return { url: x.url, title: x.name }; }), true); } });
+      r.items.forEach(function (x) {
+        if (x.dir) return items.push({ label: '📁 ' + x.name, fn: function () { dlnaBrowse(sv, x.id, trail.concat([{ id: id, title: title }]), x.name); } });
+        if (x.kind === 'image') return;
+        items.push({ label: (x.kind === 'audio' ? '🎵 ' : '🎬 ') + x.name + (x.size ? '  (' + sz(x.size) + ')' : ''),
+          fn: function () { addItems([{ url: x.url, title: x.name }], true); } });
+      });
+      dialog('🖧 ' + title, { items: items });
+    }, 15000);
+  }
+
   // Carica automaticamente un .srt con lo stesso nome del video
   function autoSub(it) {
     if (!it.local) return;
@@ -195,9 +234,11 @@
   /* ---------- Azioni ---------- */
   var A = {
     openFile: function () { browse(null); },
+    dlna: function () { dlnaServers(); },
     mediaMenu: function () {
       dialog('Media', { items: [
         { label: '📁 Apri file (USB / disco)…', fn: A.openFile },
+        { label: '🖧 Server multimediali in rete (DLNA)…', fn: A.dlna },
         { label: '🌐 Apri flusso di rete (URL)…', fn: A.openUrl },
         { label: '⏹ Stop', fn: A.stop }] });
     },
@@ -249,7 +290,7 @@
       dialog('Telecomando', { html: '<table>' + [
         ['OK', 'Seleziona / Play-Pausa'], ['◀ ▶ (in riproduzione)', 'Indietro / avanti 10 s'], ['▲ ▼ (in riproduzione)', 'Volume'],
         ['⏪ ⏩', 'Indietro / avanti 60 s'], ['CH+ / CH−', 'Elemento successivo / precedente'],
-        ['Rosso', 'Apri file / URL'], ['Verde', 'Playlist'], ['Giallo', 'Sottotitoli'], ['Blu', 'Tracce audio'],
+        ['Rosso', 'Apri file / DLNA / URL'], ['Verde', 'Playlist'], ['Giallo', 'Sottotitoli'], ['Blu', 'Tracce audio'],
         ['INFO', 'Mostra controlli'], ['Indietro', 'Chiudi / esci da schermo intero']
       ].map(function (r) { return '<tr><td><b>' + r[0] + '</b></td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>',
         items: [{ label: 'Chiudi', fn: function () {} }] });
