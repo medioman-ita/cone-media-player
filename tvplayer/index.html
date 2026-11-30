@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Cone Media Player</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <!-- Barra menu stile VLC -->
+  <header id="menubar">
+    <span class="logo">▶</span>
+    <button class="menu f" data-act="mediaMenu">Media</button>
+    <button class="menu f" data-act="togglePlaylist">Playlist</button>
+    <button class="menu f" data-act="audioMenu">Audio</button>
+    <button class="menu f" data-act="videoMenu">Video</button>
+    <button class="menu f" data-act="subMenu">Sottotitoli</button>
+    <button class="menu f" data-act="speedMenu">Riproduzione</button>
+    <button class="menu f" data-act="help">Aiuto</button>
+    <span id="title">Nessun media</span>
+  </header>
+
+  <main id="stage">
+    <video id="video" playsinline></video>
+    <div id="splash"><div class="cone">▶</div><p>Premi OK su <b>Media</b> per aprire un file (MKV, MP4…) o un URL</p></div>
+    <div id="osd"></div>
+    <aside id="playlist" class="hidden">
+      <h2>Playlist</h2>
+      <ul id="plist"></ul>
+      <div class="plbtns">
+        <button class="f" data-act="openFile">+ File</button>
+        <button class="f" data-act="openUrl">+ URL</button>
+        <button class="f" data-act="clearPl">Svuota</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Barra controlli stile VLC -->
+  <footer id="controls">
+    <div id="seekrow">
+      <span id="cur">--:--</span>
+      <div id="seek" class="f" data-act="seekbar"><div id="buf"></div><div id="prog"></div><div id="knob"></div></div>
+      <span id="dur">--:--</span>
+    </div>
+    <div id="btnrow">
+      <button class="f big" data-act="playPause" id="ppBtn">▶</button>
+      <button class="f" data-act="prev">⏮</button>
+      <button class="f" data-act="stop">⏹</button>
+      <button class="f" data-act="next">⏭</button>
+      <button class="f" data-act="fullscreen">⛶</button>
+      <button class="f" data-act="togglePlaylist">☰</button>
+      <button class="f" data-act="loop" id="loopBtn">🔁</button>
+      <button class="f" data-act="shuffle" id="shufBtn">🔀</button>
+      <span class="spacer"></span>
+      <button class="f" data-act="mute" id="muteBtn">🔊</button>
+      <div id="vol"><div id="volfill"></div></div>
+      <span id="volpct">100%</span>
+    </div>
+  </footer>
+
+  <!-- Finestra di dialogo / menu -->
+  <div id="dialog" class="hidden">
+    <div class="box">
+      <h3 id="dlgTitle"></h3>
+      <div id="dlgBody"></div>
+    </div>
+  </div>
+</div>
+<script src="js/app.js"></script>
+</body>
+</html>
