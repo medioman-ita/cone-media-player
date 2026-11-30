@@ -1,6 +1,6 @@
 {
   "id": "com.conemedia.player",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "vendor": "ConeMedia",
   "type": "web",
   "main": "index.html",
